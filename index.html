@@ -1727,7 +1727,7 @@ function buildPrefillUrl(data) {
   params.set(fieldNames.club, data.club || "");
 
   params.set(fieldNames.aph, formatForJotformNumber(data.aph_initial));
-  params.set(fieldNames.cert_date, data.certdate_last || "");
+ params.set(fieldNames.cert_date, String(data.certdate_last || "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1"));
   params.set(fieldNames.cert_type, data.initial_category || data.Initial_Category || "");
   params.set(fieldNames.saronic_cat, "");
   params.set(fieldNames.aph_club, formatForJotformNumber(data.aph_club));
