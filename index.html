@@ -1588,7 +1588,80 @@ wosr_member_2: "wosr_member_2"
       }
     }
 
-    function showResult(data) {
+    
+function showResult(data) {
+
+  // REGATTAHUB - DUPLICATE ENTRY PROTECTION V1
+  if (data.already_registered === true) {
+
+    const yacht = String(data.yacht_name || "").trim();
+
+    const sail = String(
+      data.sailno_full ||
+      ((data.sail_letters || "") + (data.sail_number || ""))
+    ).trim();
+
+    hideResult();
+
+    const warning = document.createElement("div");
+
+    warning.style.cssText =
+      "border:2px solid #dc2626;" +
+      "border-radius:14px;" +
+      "background:#fff5f5;" +
+      "padding:24px;" +
+      "color:#000000;" +
+      "font-size:18px;" +
+      "line-height:1.6;" +
+      "text-align:center;";
+
+    const heading = document.createElement("div");
+
+    heading.style.cssText =
+      "color:#dc2626;" +
+      "font-size:23px;" +
+      "font-weight:bold;" +
+      "margin-bottom:18px;";
+
+    heading.textContent =
+      "⚠ ΤΟ ΣΚΑΦΟΣ «" + yacht + " – " + sail +
+      "» ΕΧΕΙ ΗΔΗ ΔΗΛΩΘΕΙ";
+
+    warning.appendChild(heading);
+
+    const message = document.createElement("p");
+
+    message.textContent =
+      "Δεν επιτρέπεται η υποβολή δεύτερης συμμετοχής για το ίδιο σκάφος.";
+
+    warning.appendChild(message);
+
+    const instructions = document.createElement("p");
+
+    instructions.textContent =
+      "Για αλλαγή πιστοποιητικού καταμέτρησης επικοινωνήστε με τη Γραμματεία του Αγώνα.";
+
+    warning.appendChild(instructions);
+
+    const phones = document.createElement("strong");
+
+    phones.textContent =
+      "Τηλέφωνα: 210 4101114 – 210 4101113";
+
+    warning.appendChild(phones);
+
+   setStatus("", false, false);
+document.getElementById("resultText").replaceChildren(warning);
+
+    resultCard.style.display = "block";
+    actions.style.display = "none";
+
+    scrollToElement(resultCard);
+
+    return false;
+  }
+
+
       const yachtName = data.yacht_name || "";
       const sailNo = ((data.sail_letters || "") + (data.sail_number || "")).trim() || "";
 
@@ -1638,7 +1711,7 @@ wosr_member_2: "wosr_member_2"
 
         button.addEventListener("click", function () {
           lastFoundData = boat;
-          showResult(boat);
+          if (showResult(boat) === false) return;
           setStatus("Επιλέχθηκε το σωστό σκάφος.");
         });
 
@@ -2057,7 +2130,7 @@ const SEP = "  ";
             : {});
 
         console.log("DATA ΠΟΥ ΗΡΘΑΝ:", lastFoundData);
-        showResult(lastFoundData);
+        if (showResult(lastFoundData) === false) return;
         setStatus("Η αναζήτηση ολοκληρώθηκε.");
 
       } catch (err) {
