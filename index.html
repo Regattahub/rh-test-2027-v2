@@ -732,9 +732,27 @@ height: 100dvh !important;
 .rh-crew-help {font-size:12px;text-align:center;margin:10px 0 0;color:#53616f;}
 @media(max-width:600px) {#crewScreen {padding:12px 8px!important;margin:8px auto!important;} .rh-card-table {font-size:13px;} .rh-card-table th,.rh-card-table td {padding:8px 4px;} .rh-card-table tbody th[scope=row],.rh-crew-role {font-size:12px;word-break:break-word;} .rh-card-input {font-size:16px;height:44px;} .rh-add-member,.rh-remove-member {width:34px;height:36px;font-size:23px;} .rh-hint {font-size:10px;}}
 
+/* RH: deadline gate applies only to new registration page. */
+body.rh-entry-blocked:not(.jotform-open) .hero { display:block !important; }
+body.rh-entry-blocked:not(.jotform-open) .separator,
+body.rh-entry-blocked:not(.jotform-open) #eventTitle,
+body.rh-entry-blocked:not(.jotform-open) .notice-box,
+body.rh-entry-blocked:not(.jotform-open) .search-area,
+body.rh-entry-blocked:not(.jotform-open) #status,
+body.rh-entry-blocked:not(.jotform-open) #resultCard,
+body.rh-entry-blocked:not(.jotform-open) #actions,
+body.rh-entry-blocked:not(.jotform-open) #eioTestWrap,
+body.rh-entry-blocked:not(.jotform-open) #eioConfirmBox,
+body.rh-entry-blocked:not(.jotform-open) #crewScreen,
+body.rh-entry-blocked:not(.jotform-open) #formWrap,
+body.rh-entry-blocked:not(.jotform-open) #rhEntryTerms { display:none !important; }
+#rhDeadlineNotice { display:none; max-width:760px; margin:18px auto; padding:24px 18px; border:2px solid #143a63; border-radius:10px; background:#fff; text-align:center; color:#143a63; line-height:1.55; }
+body.rh-entry-blocked:not(.jotform-open) #rhDeadlineNotice { display:block; }
+#rhDeadlineTitle { font-size:clamp(20px,4vw,27px); font-weight:800; color:#a51e26; margin:0 0 12px; }
+#rhDeadlineNotice a { color:#0d5e92; font-weight:700; overflow-wrap:anywhere; }
   </style>
 </head>
-<body>
+<body class="rh-entry-blocked">
   <div class="page">
     <div class="panel">
 
@@ -779,7 +797,7 @@ height: 100dvh !important;
   για τη διαχείριση της συμμετοχής στον αγώνα, σύμφωνα με την ισχύουσα νομοθεσία.
 </div>
 
-<label style="display:block; margin:18px auto 12px auto; padding:14px 16px; max-width:660px; background:#fff8d8; border:2px solid #d39b00; border-radius:8px; font-size:16px; font-weight:700; line-height:1.55; text-align:left; color:#2f241d;">
+<label id="rhEntryTerms" style="display:block; margin:18px auto 12px auto; padding:14px 16px; max-width:660px; background:#fff8d8; border:2px solid #d39b00; border-radius:8px; font-size:16px; font-weight:700; line-height:1.55; text-align:left; color:#2f241d;">
   <input type="checkbox" id="acceptTermsCheck" style="width:22px; height:22px; margin-right:10px; vertical-align:middle;">
   Έχω διαβάσει και αποδέχομαι την
   <a href="https://docs.google.com/document/d/1aP3O1rDXvF34k3bMuvAyAGDb0cy8iMFkDiL-hEfUqxI/edit?tab=t.0" target="_blank" rel="noopener noreferrer" style="color:#0d5e92; font-weight:800; text-decoration:underline;">
@@ -797,6 +815,14 @@ height: 100dvh !important;
 
      
 
+      <section id="rhDeadlineNotice" role="status" aria-live="polite">
+        <h2 id="rhDeadlineTitle">ΕΛΕΓΧΟΣ ΠΡΟΘΕΣΜΙΑΣ ΣΥΜΜΕΤΟΧΩΝ</h2>
+        <p id="rhDeadlineText">Παρακαλούμε περιμένετε τη φόρτωση των ρυθμίσεων.</p>
+        <p><strong id="rhDeadlineOrganizer"></strong><br>
+          Τηλ.: <a id="rhDeadlinePhone"></a><br>
+          Email: <a id="rhDeadlineEmail"></a></p>
+        <button type="button" class="btn" id="rhDeadlineRefresh">ΑΝΑΝΕΩΣΗ ΚΑΤΑΣΤΑΣΗΣ</button>
+      </section>
       <div class="separator"></div>
 
 <div class="section-title" id="eventTitle" style="display:none;"></div>
@@ -1399,6 +1425,81 @@ function loadJsonp(url, timeoutMs) {
   });
 }
 
+// RH deadline: only fresh settings authorize opening. Cached settings are display-only.
+let rhDeadlineFresh = null;
+let rhDeadlineRequest = null;
+let rhDeadlineInitialDone = false;
+const rhAthensClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone:"Europe/Athens", year:"numeric", month:"2-digit", day:"2-digit",
+  hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"
+});
+function rhParseDeadline(value) {
+  const v=String(value ?? "").trim();
+  const m=v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s*,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return null;
+  const [d,mo,y,h,mi,se]=[+m[1],+m[2],+m[3],+m[4],+m[5],+(m[6]||0)];
+  if(y<2000||y>9999||mo<1||mo>12||d<1||h>23||mi>59||se>59) return null;
+  const probe=new Date(Date.UTC(y,mo-1,d));
+  if(probe.getUTCDate()!==d||probe.getUTCMonth()!==mo-1) return null;
+  return [y,mo,d,h,mi,se].map((n,i)=>String(n).padStart(i===0?4:2,"0")).join("");
+}
+function rhDeadlineState(now=new Date()) {
+  if (!rhDeadlineInitialDone) return "loading";
+  if (!rhDeadlineFresh) return "unavailable";
+  const parts=Object.fromEntries(rhAthensClock.formatToParts(now).map(p=>[p.type,p.value]));
+  const local=[parts.year,parts.month,parts.day,parts.hour,parts.minute,parts.second].join("");
+  return local<rhDeadlineFresh.key ? "open" : "closed";
+}
+function rhAcceptFreshDeadline(data) {
+  rhDeadlineFresh=null;
+  if (!data || data.success===false || data.ok===false) return false;
+  const race=String(data.racePrefix||"").trim();
+  const form=String(data.jotformFormId||data.jotformId||"").trim();
+  if ((race && race!=="RH_TEST_2027_V2") || (form && form!=="263110698855364")) return false;
+  const key=rhParseDeadline(data.submitExpiration);
+  if (!key) return false;
+  rhDeadlineFresh={key};
+  CONFIG.SUBMIT_EXPIRATION=String(data.submitExpiration).trim();
+  for(const [k,v] of [["ORGANIZER_NAME",data.organizerName],["ORGANIZER_SHORT_NAME",data.organizerShortName],["ORGANIZER_EMAIL",data.organizerEmail],["ORGANIZER_TEL",data.organizerTel]]) {
+    if(v) CONFIG[k]=String(v).trim();
+  }
+  document.getElementById("submitExpiration").textContent=CONFIG.SUBMIT_EXPIRATION;
+  return true;
+}
+function rhRenderDeadline() {
+  // Do not interrupt a Jotform already opened in this browser.
+  if(document.body.classList.contains("jotform-open")) return;
+  const state=rhDeadlineState();
+  document.body.classList.toggle("rh-entry-blocked",state!=="open");
+  const title=document.getElementById("rhDeadlineTitle");
+  const msg=document.getElementById("rhDeadlineText");
+  title.textContent=state==="closed"?"Η ΠΡΟΘΕΣΜΙΑ ΥΠΟΒΟΛΗΣ ΣΥΜΜΕΤΟΧΩΝ ΕΛΗΞΕ":state==="unavailable"?"ΠΡΟΣΩΡΙΝΑ ΜΗ ΔΙΑΘΕΣΙΜΕΣ ΣΥΜΜΕΤΟΧΕΣ":"ΕΛΕΓΧΟΣ ΠΡΟΘΕΣΜΙΑΣ ΣΥΜΜΕΤΟΧΩΝ";
+  msg.textContent=state==="closed"?"Για πληροφορίες ή εκπρόθεσμη συμμετοχή, επικοινωνήστε με τη Γραμματεία του διοργανωτή Ομίλου.":state==="unavailable"?"Δεν ήταν δυνατή η επιβεβαίωση της προθεσμίας. Δοκιμάστε ανανέωση ή επικοινωνήστε με τη Γραμματεία.":"Παρακαλούμε περιμένετε τη φόρτωση των ρυθμίσεων.";
+  document.getElementById("rhDeadlineOrganizer").textContent=CONFIG.ORGANIZER_NAME||CONFIG.ORGANIZER_SHORT_NAME||"";
+  const phone=String(CONFIG.ORGANIZER_TEL||CONFIG.INFO_PHONE||"");
+  const mail=String(CONFIG.ORGANIZER_EMAIL||"");
+  const p=document.getElementById("rhDeadlinePhone"),e=document.getElementById("rhDeadlineEmail");
+  p.textContent=phone;p.href="tel:"+phone.replace(/[^+\d]/g,"");
+  e.textContent=mail;e.href="mailto:"+mail;
+  document.getElementById("rhDeadlineRefresh").disabled=state==="loading";
+}
+async function rhRefreshDeadline() {
+  if(rhDeadlineRequest) return rhDeadlineRequest;
+  rhDeadlineRequest=(async()=>{
+    await settingsReadyPromise;
+    try { rhAcceptFreshDeadline(await loadJsonp(CONFIG.SETTINGS_ENDPOINT,10000)); }
+    catch(e) { rhDeadlineFresh=null; console.warn("Deadline settings unavailable",e); }
+    rhDeadlineInitialDone=true;
+    rhRenderDeadline();
+    return rhDeadlineState()==="open";
+  })();
+  try {return await rhDeadlineRequest;} finally {rhDeadlineRequest=null;}
+}
+async function rhAllowNewEntry() {
+  const allowed=await rhRefreshDeadline();
+  if(!allowed) window.scrollTo({top:0,behavior:"auto"});
+  return allowed;
+}
 async function loadRaceSettingsFromSheet() {
   // Οι fallback τιμές του αγώνα εμφανίζονται αμέσως, πριν από το δίκτυο.
   renderRaceSettings();
@@ -1413,6 +1514,7 @@ async function loadRaceSettingsFromSheet() {
   try {
     const data = await loadJsonp(CONFIG.SETTINGS_ENDPOINT, 10000);
     if (applyRaceSettingsData(data)) saveCachedRaceSettings(data);
+    rhAcceptFreshDeadline(data);
     return data;
   } catch (firstError) {
     console.warn("1η προσπάθεια ρυθμίσεων απέτυχε:", firstError);
@@ -1421,6 +1523,7 @@ async function loadRaceSettingsFromSheet() {
     try {
       const data = await loadJsonp(CONFIG.SETTINGS_ENDPOINT, 10000);
       if (applyRaceSettingsData(data)) saveCachedRaceSettings(data);
+    rhAcceptFreshDeadline(data);
       return data;
     } catch (secondError) {
       console.warn(
@@ -1433,15 +1536,17 @@ async function loadRaceSettingsFromSheet() {
   }
 }
 
-const settingsReadyPromise = loadRaceSettingsFromSheet();
+const settingsReadyPromise = loadRaceSettingsFromSheet().then(data=>{
+  rhDeadlineInitialDone=true;rhRenderDeadline();return data;
+}).catch(error=>{
+  console.warn("Initial settings unavailable",error);
+  rhDeadlineFresh=null;rhDeadlineInitialDone=true;rhRenderDeadline();return null;
+});
 const BOAT_LOOKUP_URL = CONFIG.BOAT_LOOKUP_URL;
 // Η αναζήτηση δελτίων εκτελείται κεντρικά μετά την υποβολή.
 const EVENT_LOGO = CONFIG.EVENT_LOGO;
 
-// Για δοκιμή το αφήνουμε ανοικτό.
-// Όταν θέλεις να κλείσει ο αγώνας, άλλαξε το σε false.
-const FORM_OPEN = true;
-const CLOSED_MESSAGE = "Ο αγώνας έχει κλείσει και δεν δέχεται πλέον συμμετοχές.";
+// Η προθεσμία SUBMIT_EXPIRATION ελέγχεται δυναμικά από τις ΡΥΘΜΙΣΕΙΣ.
 
 function getStorageKey() {
   const suffix = String(
@@ -2072,6 +2177,7 @@ const SEP = "  ";
 }
 
     async function searchBoat() {
+      if (!(await rhAllowNewEntry())) return;
       const acceptTerms = document.getElementById("acceptTermsCheck");
 
       if (acceptTerms && !acceptTerms.checked) {
@@ -2216,7 +2322,7 @@ if (osrRequired) {
       // Πριν ανοίξει η Jotform περιμένουμε να έχει ολοκληρωθεί η φόρτωση
       // των ΡΥΘΜΙΣΕΩΝ, ώστε τίτλος, ημερομηνία, διοργανωτής, OSR και URL
       // να είναι οι σωστές τιμές του συγκεκριμένου αγώνα.
-      await settingsReadyPromise;
+      if (!(await rhAllowNewEntry())) return;
 
       let formUrl = "";
       try {
@@ -2357,34 +2463,12 @@ const boatLookupWarmup =
     BOAT_LOOKUP_URL + "?action=entryLookup&id=__warmup__",
     10000
   ).catch(() => null);    
-    if (FORM_OPEN === false) {
-      document.querySelector(".hero").style.display = "none";
-      document.querySelector(".separator").style.display = "none";
-      document.getElementById("eventTitle").style.display = "none";
-      document.querySelector(".notice-box").style.display = "none";
-      document.querySelector(".search-area").style.display = "none";
-      resultCard.style.display = "none";
-      actions.style.display = "none";
-      formWrap.style.display = "none";
-
-      statusBox.style.display = "block";
-      statusBox.innerHTML =
-        '<div style="color:#0d5e92; font-size:28px; font-weight:700; text-align:center; margin-bottom:24px;">' +
-        CONFIG.EVENT_TITLE +
-        '</div>' +
-        '<div style="color:#b00020; font-size:22px; text-align:center;">' +
-        CLOSED_MESSAGE +
-        '<br><br>Για πληροφορίες επικοινωνήστε με τη Γραμματεία Αγώνα Τηλ. ' +
-        CONFIG.INFO_PHONE +
-        '.</div>';
-
-      statusBox.style.fontSize = "22px";
-      statusBox.style.marginTop = "60px";
-
-      throw new Error("FORM_CLOSED");
-    }
-
-    handleCrewEditReturn();
+    // Initial check and periodic refresh; no write to the settings spreadsheet.
+    settingsReadyPromise.then(()=>{if(rhDeadlineState()==="open") handleCrewEditReturn();});
+    document.getElementById("rhDeadlineRefresh").addEventListener("click",()=>rhRefreshDeadline());
+    window.setInterval(()=>{if(!document.body.classList.contains("jotform-open")) rhRenderDeadline();},1000);
+    window.setInterval(()=>{if(!document.hidden&&!document.body.classList.contains("jotform-open")) rhRefreshDeadline();},60000);
+    window.addEventListener("focus",()=>{if(!document.body.classList.contains("jotform-open")) rhRefreshDeadline();});
 
     searchBtn.addEventListener("click", searchBoat);
 
@@ -2447,7 +2531,7 @@ async function continueFromEioToForm() {
     return;
   }
 
-  await settingsReadyPromise;
+  if (!(await rhAllowNewEntry())) return;
 
   let formUrl = "";
   try {
@@ -2477,7 +2561,8 @@ async function continueFromEioToForm() {
   window.scrollTo({ top: 0, behavior: "auto" });
 }
 
-continueBtn.addEventListener("click", function () {
+continueBtn.addEventListener("click", async function () {
+  if (!(await rhAllowNewEntry())) return;
   const acceptTerms = document.getElementById("acceptTermsCheck");
 
   if (acceptTerms && !acceptTerms.checked) {
